@@ -172,7 +172,7 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   border: 1px solid rgba(160,255,190,.48);
   box-shadow: 0 0 0 4px rgba(39,167,69,.12), 0 8px 24px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.18);
 }
-.lp-handshake-mark { display: grid; place-items: center; font: 30px/1 system-ui, sans-serif; filter: drop-shadow(0 1px 2px rgba(0,0,0,.22)); }
+.lp-handshake-mark { display: block; color: #effff3; filter: drop-shadow(0 0 5px rgba(116,245,168,.35)); }
 .lp-logo-name { letter-spacing: -.02em; }
 .lp-logo-tag { letter-spacing: .13em; font: 600 9px/1.5 var(--font-mono); }
 .lp-logo-name {
