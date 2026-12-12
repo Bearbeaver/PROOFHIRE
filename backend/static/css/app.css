@@ -164,12 +164,16 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: #27a745;
-  color: #07160f;
+  background: linear-gradient(145deg, #39d66d, #16853a);
+  color: #06140b;
   display: grid;
   place-items: center;
   flex: none;
+  border: 1px solid rgba(160,255,190,.35);
+  box-shadow: 0 0 0 4px rgba(39,167,69,.10), 0 8px 24px rgba(0,0,0,.24);
 }
+.lp-logo-name { letter-spacing: -.02em; }
+.lp-logo-tag { letter-spacing: .13em; font: 600 9px/1.5 var(--font-mono); }
 .lp-logo-name {
   font-weight: 700;
   font-size: 15px;
@@ -187,7 +191,11 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   letter-spacing: .1em;
   font-size: 12px;
   margin-top: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
+.lp-kicker svg { opacity: .85; }
 
 /* Headline */
 .lp-headline {
@@ -280,11 +288,12 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
 .lp-role-tabs {
   display: flex;
   gap: 6px;
-  background: rgba(255,255,255,.04);
-  border: 1px solid #1e3d28;
-  border-radius: 8px;
-  padding: 4px;
+  background: rgba(2,12,7,.48);
+  border: 1px solid rgba(95,150,112,.24);
+  border-radius: 10px;
+  padding: 5px;
   margin-bottom: 10px;
+  box-shadow: inset 0 1px rgba(255,255,255,.025);
 }
 .lp-role-tab {
   flex: 1;
@@ -293,22 +302,25 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   color: #9aa4b2;
   font: inherit;
   font-size: 13px;
-  padding: 7px 8px;
-  border-radius: 6px;
+  padding: 9px 8px;
+  border-radius: 7px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s, box-shadow .15s, transform .15s;
 }
-.lp-role-tab:hover { color: #e6edf3; }
+.lp-role-tab:hover { color: #e6edf3; background: rgba(255,255,255,.045); }
 .lp-role-tab.active {
-  background: #27a745;
-  color: #07160f;
+  background: linear-gradient(135deg, #35c960, #22a34a);
+  color: #06140b;
   font-weight: 600;
+  box-shadow: 0 4px 14px rgba(25,160,65,.2), inset 0 1px rgba(255,255,255,.24);
 }
-.lp-tab-icon { font-size: 11px; }
+.lp-role-tab.active:hover { color: #06140b; transform: translateY(-1px); }
+.lp-tab-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.lp-role-tab:focus-visible { outline: 2px solid #7bf39c; outline-offset: 2px; }
 
 /* Form labels */
 .lp-label {
@@ -410,3 +422,4 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   .lp-hero-inner { padding: 28px 24px; }
   .lp-auth-panel { padding: 32px 20px; }
 }
+
