@@ -15,7 +15,7 @@ export function landing(_p, ctx) {
     h('div', { class: 'lp-hero-inner' },
       h('div', { class: 'lp-logo' },
         h('div', { class: 'lp-logo-icon' },
-          icon('handshake', 26)),
+          h('span', { class: 'lp-handshake-mark', role: 'img', 'aria-label': 'Handshake' }, '🤝')),
         h('div', null,
           h('div', { class: 'lp-logo-name' }, 'ProofHire'),
           h('div', { class: 'lp-logo-tag' }, 'VERIFIED SKILLS PLATFORM'))),
