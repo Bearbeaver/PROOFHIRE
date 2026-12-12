@@ -164,14 +164,15 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--b
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #39d66d, #16853a);
-  color: #06140b;
+  background: linear-gradient(145deg, #20a957, #087536);
+  color: #f2fff5;
   display: grid;
   place-items: center;
   flex: none;
-  border: 1px solid rgba(160,255,190,.35);
-  box-shadow: 0 0 0 4px rgba(39,167,69,.10), 0 8px 24px rgba(0,0,0,.24);
+  border: 1px solid rgba(160,255,190,.48);
+  box-shadow: 0 0 0 4px rgba(39,167,69,.12), 0 8px 24px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.18);
 }
+.lp-logo-icon svg { filter: drop-shadow(0 1px 3px rgba(0,0,0,.24)); }
 .lp-logo-name { letter-spacing: -.02em; }
 .lp-logo-tag { letter-spacing: .13em; font: 600 9px/1.5 var(--font-mono); }
 .lp-logo-name {
