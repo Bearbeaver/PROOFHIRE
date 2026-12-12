@@ -113,7 +113,15 @@ class Database:
 
     def init_schema(self):
         if self.postgres:
-            script = POSTGRES_SCHEMA.read_text(encoding="utf-8")
+            # Execute the schema one statement at a time so it works with
+            # psycopg's extended query protocol. Strip standalone SQL comments
+            # first: splitting on semicolons otherwise leaves comment text at
+            # the start of a statement, which PostgreSQL treats as SQL here.
+            script = "\n".join(
+                line
+                for line in POSTGRES_SCHEMA.read_text(encoding="utf-8").splitlines()
+                if not line.lstrip().startswith("--")
+            )
             conn = self.connect()
             try:
                 for statement in script.split(";"):
@@ -133,3 +141,4 @@ class Database:
 
     def session(self, write: bool = True) -> Session:
         return Session(self, write)
+
