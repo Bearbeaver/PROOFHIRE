@@ -4,8 +4,6 @@ ProofHire is a Flask application with a browser UI and a separate ProofScore evi
 
 **Live demo:** [proofhire-web-lm31.onrender.com](https://proofhire-web-lm31.onrender.com)
 
-The refreshed landing and sign-in page features a clear handshake brand mark, a technical dark-green visual style, and distinct icons for candidates, recruiters, and administrators.
-
 ## Local development
 
 Install Python 3.12 or newer. For the app and rubric scorer, install the runtime packages:
