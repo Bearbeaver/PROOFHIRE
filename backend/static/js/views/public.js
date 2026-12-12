@@ -1,5 +1,5 @@
 import { api, session } from '../api.js';
-import { field, h, icon, option, put, toast } from '../dom.js';
+import { field, h, icon, option, put, svg, toast } from '../dom.js';
 import { modeButton } from '../app.js';
 import { socialSignIn, techBackdrop } from '../fx.js';
 
@@ -15,7 +15,14 @@ export function landing(_p, ctx) {
     h('div', { class: 'lp-hero-inner' },
       h('div', { class: 'lp-logo' },
         h('div', { class: 'lp-logo-icon' },
-          h('span', { class: 'lp-handshake-mark', role: 'img', 'aria-label': 'Handshake' }, '🤝')),
+          svg('svg', { class: 'lp-handshake-mark', width: 30, height: 30, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' },
+            svg('path', { d: 'm11 17 2 2a1 1 0 1 0 3-3' }),
+            svg('path', { d: 'm14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4' }),
+            svg('path', { d: 'm21 3 1 11h-2' }),
+            svg('path', { d: 'M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3' }),
+            svg('path', { d: 'M3 4h8' }),
+            svg('circle', { cx: 3, cy: 4, r: 1, fill: '#85f5ad', stroke: 'none' }),
+            svg('circle', { cx: 21, cy: 4, r: 1, fill: '#66d9ef', stroke: 'none' }))),
         h('div', null,
           h('div', { class: 'lp-logo-name' }, 'ProofHire'),
           h('div', { class: 'lp-logo-tag' }, 'VERIFIED SKILLS PLATFORM'))),
