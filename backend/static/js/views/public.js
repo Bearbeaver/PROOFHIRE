@@ -15,12 +15,13 @@ export function landing(_p, ctx) {
     h('div', { class: 'lp-hero-inner' },
       h('div', { class: 'lp-logo' },
         h('div', { class: 'lp-logo-icon' },
-          h('svg', { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
-            h('polyline', { points: '20 6 9 17 4 12' }))),
+          h('svg', { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+            h('path', { d: 'M12 3 20 6v5c0 5-3.3 8.2-8 10-4.7-1.8-8-5-8-10V6l8-3Z' }),
+            h('path', { d: 'm8.5 12 2.3 2.3 4.8-5' }))),
         h('div', null,
           h('div', { class: 'lp-logo-name' }, 'ProofHire'),
-          h('div', { class: 'lp-logo-tag' }, 'Evidence-grade results'))),
-      h('div', { class: 'lp-kicker mono small' }, '⌥ BUILD PROOF. GET HIRED.'),
+          h('div', { class: 'lp-logo-tag' }, 'VERIFIED SKILLS PLATFORM'))),
+      h('div', { class: 'lp-kicker mono small' }, icon('code', 14), ' BUILD PROOF. GET HIRED.'),
       h('h1', { class: 'lp-headline' }, 'Your skills deserve more than a résumé.'),
       h('p', { class: 'lp-sub' }, 'Connect your work, earn a verified ProofScore, and let your code speak for itself.'),
       h('div', { class: 'lp-code-card card' },
@@ -37,9 +38,9 @@ export function landing(_p, ctx) {
 
   /* ── right auth panel ─────────────────────────────────────────────────── */
   const ROLES_MAP = [
-    { key: 'candidate', label: 'Candidate', icon: '⌥' },
-    { key: 'recruiter', label: 'Recruiter',  icon: '⊞' },
-    { key: 'admin',     label: 'Admin',      icon: '⊛' },
+    { key: 'candidate', label: 'Candidate', icon: 'terminal' },
+    { key: 'recruiter', label: 'Recruiter',  icon: 'building' },
+    { key: 'admin',     label: 'Admin',      icon: 'shield' },
   ];
 
   let activeRole = 'candidate';
@@ -50,8 +51,10 @@ export function landing(_p, ctx) {
       ...ROLES_MAP.map(({ key, label, icon: ic }) =>
         h('button', {
           class: 'lp-role-tab' + (key === activeRole ? ' active' : ''),
+          type: 'button',
+          'aria-pressed': key === activeRole,
           onclick: () => { activeRole = key; drawPanel(); },
-        }, h('span', { class: 'lp-tab-icon' }, ic), ' ', label)));
+        }, h('span', { class: 'lp-tab-icon' }, icon(ic, 15)), h('span', null, label))));
 
     const emailInput = h('input', { type: 'email', id: 'lp-email', placeholder: 'you@example.com', autocomplete: 'email', class: 'lp-input' });
     const passInput  = h('input', { type: 'password', id: 'lp-pass', placeholder: 'Enter your password', autocomplete: 'current-password', class: 'lp-input' });
@@ -187,3 +190,4 @@ export async function oauthComplete(_params, ctx) {
   }
   return h('div', { class: 'auth-wrap', role: 'status' }, 'Completing sign-in…');
 }
+
