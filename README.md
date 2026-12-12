@@ -2,6 +2,10 @@
 
 ProofHire is a Flask application with a browser UI and a separate ProofScore evidence-analysis service. The web process accepts candidate submissions and queues scoring work; the engine reads public repository metadata from the exact GitHub URL submitted, extracts repository signals, and applies the transparent rubric in `engine/rubric.py`. Production accounts, evidence, scores and certificate-file bytes are stored in PostgreSQL; local development can still use SQLite.
 
+**Live demo:** [proofhire-web-lm31.onrender.com](https://proofhire-web-lm31.onrender.com)
+
+The refreshed landing and sign-in page features a clear handshake brand mark, a technical dark-green visual style, and distinct icons for candidates, recruiters, and administrators.
+
 ## Local development
 
 Install Python 3.12 or newer. For the app and rubric scorer, install the runtime packages:
@@ -52,7 +56,7 @@ Set `GITHUB_TOKEN` to a GitHub fine-grained token with public repository read ac
 
 ## Temporary Render demo on the free tier
 
-The Render Blueprint deploys one free web service plus one free PostgreSQL database. The web service starts the scoring engine on loopback beside the web app because Render's free plan doesn't support private services. The free web service sleeps after 15 minutes without traffic and may take about a minute to wake. Free PostgreSQL is limited to 1 GB, has no backups, and expires after 30 days. Use this configuration for a temporary demo only; do not store real candidate data. Move to paid compute and a paid database before relying on the service or adding real users. Free service hours, bandwidth, and build minutes are also limited; monitor the Render Billing page for usage.
+The [live Render demo](https://proofhire-web-lm31.onrender.com) uses one free web service plus one free PostgreSQL database. The web service starts the scoring engine on loopback beside the web app because Render's free plan doesn't support private services. The free web service sleeps after 15 minutes without traffic and may take about a minute to wake. Free PostgreSQL is limited to 1 GB, has no backups, and expires after 30 days. Use this configuration for a temporary demo only; do not store real candidate data. Move to paid compute and a paid database before relying on the service or adding real users. Free service hours, bandwidth, and build minutes are also limited; monitor the Render Billing page for usage.
 
 ## Scoring model and data limits
 
