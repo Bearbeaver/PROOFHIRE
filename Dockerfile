@@ -16,6 +16,8 @@ RUN pip install --no-cache-dir -r requirements-runtime.txt \
 COPY --chown=proofhire:proofhire backend ./backend
 COPY --chown=proofhire:proofhire engine ./engine
 COPY --chown=proofhire:proofhire run_all.py ./run_all.py
+COPY --chown=proofhire:proofhire start_render.py ./start_render.py
 
 USER proofhire
 EXPOSE 5000 5001
+
