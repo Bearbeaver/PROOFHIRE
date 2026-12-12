@@ -1,0 +1,14 @@
+.git
+.venv/
+.idea/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.codex/
+.env
+__pycache__/
+*.py[cod]
+instance/
+tests/
+presentation/
+engine/data/labelled_projects.csv

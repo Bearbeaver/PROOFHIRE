@@ -1,77 +1,63 @@
 # ProofHire
 
-Skills-based recruitment: candidates submit verifiable evidence (GitHub repositories, portfolios, certificates), an
-AI engine (the **ProofScore Engine**) scores it out of 10 across seven dimensions with annotated feedback, and recruiters
-search and review candidates by evidence. Built By The Syntax Squad
+ProofHire is a Flask application with a browser UI and a separate ProofScore evidence-analysis service. The web process accepts candidate submissions and queues scoring work; the engine reads public repository metadata from the exact GitHub URL submitted, extracts repository signals, and applies the transparent rubric in `engine/rubric.py`. Production accounts, evidence, scores and certificate-file bytes are stored in PostgreSQL; local development can still use SQLite.
 
-## Quick start
+## Local development
 
-```bash
-pip install -r requirements.txt
-python run_all.py            # engine on :5001 + web app on :5000
+Install Python 3.12 or newer. For the app and rubric scorer, install the runtime packages:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-runtime.txt
+python run_all.py
 ```
 
-Open http://127.0.0.1:5000. The first start trains the scoring model (about 30 seconds); later starts are instant.
-Everything runs offline with the fictional demo data. Real public GitHub repositories are analysed live
-(set `GITHUB_TOKEN` to raise GitHub's 60 requests/hour anonymous limit).
+Open `http://127.0.0.1:5000`. There are no pre-created demo users: create a candidate or recruiter account with the registration page. Google and Apple buttons appear after their client ID and secret have been configured. OAuth callbacks for local HTTP work only where the provider permits the registered local redirect URI; Apple web sign-in requires a public HTTPS domain.
 
-**Demo accounts** (password `demo1234`; use the "Continue with demo account" button): candidate `alex.chen@proofhire.dev`,
-recruiter `nova@techcorp.com`, admin `admin@proofhire.dev` (sign-in link at the bottom of the landing page).
-Set `PROOFHIRE_SEED_DEMO=0` for any real deployment, otherwise those accounts exist with a known password.
+## Google and Apple sign-in
 
-Try the improvement loop: as Alex, resubmit "Queuely" with `https://github.com/alexchen/queuely-v2` and watch the score rise.
-Demo repositories with recorded signals: `alexchen/queuely`, `alexchen/queuely-v2`, `priyapatel/loomly`, `marcuswebb/streamline`,
-`sofiareyes/ledgerly`, `danielkim/visionkit`, `demo-user/todo-list`, `demo-user/api-starter`.
+Register these exact redirect URIs with the identity providers:
 
-## Architecture (design Section 8)
+* Google: `https://YOUR_DOMAIN/api/auth/oauth/google/callback`
+* Apple: `https://YOUR_DOMAIN/api/auth/oauth/apple/callback`
 
-```
- Browser (vanilla-JS SPA, no build step)
-        | REST + JWT
- Flask web app  -- controllers -> services -> repositories (DAO) -> SQLite
-        |   AccessControlFilter (JWT + role + ownership)      schema.sql (PostgreSQL-portable)
-        |   ScoringQueue (worker, retry with back-off, durable: re-enqueued from DB on start)
-        |   ProofScoreClient (Strategy: Http | Mock)
-        | HTTP + shared key
- ProofScore Engine (Flask)  -- signals (GitHub API / SSRF-safe page fetch) -> features -> scikit-learn model -> feedback
-```
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google. For Apple, set `APPLE_CLIENT_ID` to the web Services ID and `APPLE_CLIENT_SECRET` to the generated Sign in with Apple client-secret JWT. Apple also requires a Services ID associated with an enabled App ID and the website domain and return URL registered in the Apple Developer account. Set `PUBLIC_BASE_URL` to the externally reachable HTTPS origin so the generated callback URI matches the provider registration exactly.
 
-| Design element | Where |
-|---|---|
-| Submission state machine PENDING→SCORED→RESUBMITTED→SCORED, QUEUED on engine failure | `backend/services/submissions.py` |
-| Resubmission limit is configuration (admin Settings), not code | `SystemConfig` table |
-| Engine down: save, queue, retry with back-off, alert admin, admin can re-queue | `ScoringService.process`, `scoring/queue.py` |
-| RBAC, suspended users rejected at token validation, ownership checks | `backend/access_control.py` |
-| Hashed (scrypt, salted) passwords, short-lived JWTs, login throttling | `backend/security.py` |
-| Admin actions and their audit entry written in one transaction | `AdminService` |
-| Certificates served through signed, time-limited URLs | `FileStore`, `/api/files/<token>` |
-| Engine never receives name or e-mail (bias-reduced, explainable) | `ScoringService.build_bundle` |
-| Standardised per-field assessments (pass mark 75%, valid 180 days) that keep a ProofScore *verified*; unverified scores show as **provisional** to recruiters | `backend/services/assessments.py` |
-| Screens S1-S11, candidate (green "code" theme), recruiter (blue "corporate"), admin (slate), light/dark, animations | `backend/static/` |
+Authlib handles the authorization-code exchange, OIDC state and nonce checks, and ID-token signature and issuer validation. Only verified provider e-mail addresses are accepted. The application issues its normal short-lived ProofHire bearer token after callback and transfers it through a short-lived HttpOnly cookie rather than placing it in the browser URL.
 
-## The AI, honestly
+## Production deployment with PostgreSQL
 
-* The model is a scikit-learn regressor (ridge baseline vs random forest vs gradient boosting, compared by cross-validated MAE/RMSE/R²)
-  over about 45 measured features (tests, CI, README structure, size, activity, field-keyword overlap, ...). Feedback sentences are
-  rule-based and tied to measured facts, shown under "What was measured".
-* **It is trained on a synthetic placeholder dataset** (`engine/synthetic.py`) because the human-labelled dataset from the proposal does not
-  exist yet. Its cross-validated R² only says it reproduces the rubric used to generate the labels, not that it agrees with human
-  evaluators. Drop real labels in `engine/data/labelled_projects.csv` (columns in `engine/synthetic.py`) and run `python -m engine.train`.
-  The admin dashboard shows which model and training data are live.
-* CodeBERT is **not** included. Features come from repository structure and text, not code embeddings. `engine/features.py` is where embeddings would plug in.
-* Certificates are judged on issuer/verification-link metadata only; file contents are not machine-verified.
+Create a hosted PostgreSQL database (for example, a Supabase or Neon project) and copy its SSL-enabled connection URI. The app creates its tables on first start. Add `DATABASE_URL` to `.env`; production startup refuses to fall back to a local SQLite file. Uploaded certificate bytes are stored as PostgreSQL `BYTEA` rows, alongside their evidence references.
 
-## Tests
+To move an existing local SQLite installation and its uploaded certificates, set `DATABASE_URL` to the destination and run `python -m backend.migrate_sqlite` from the project directory before deployment. The command requires an empty PostgreSQL destination and leaves the source database and upload folder untouched. Verify the migrated records before retiring the old local copy.
 
-```bash
-python -m unittest tests.test_backend tests.test_engine     # 46 tests
-python run_all.py &  python tests/e2e_browser.py            # 58 browser checks (needs: pip install playwright && playwright install chromium)
+Copy `.env.example` to `.env`, set independent random values for `PROOFHIRE_SECRET` and `ENGINE_KEY`, set `DATABASE_URL`, the public HTTPS origin and provider credentials, then start the services:
+
+```sh
+docker compose up --build -d
 ```
 
-## Honest limitations / before production
+Put a TLS reverse proxy in front of port 5000 and direct its traffic only to the web service. Do not publish port 5001. The database and uploaded certificates remain in hosted PostgreSQL when the web container restarts. The Compose configuration runs one web process because the in-process scoring queue is designed for one application instance; use a durable external queue before scaling horizontally. Configure regular PostgreSQL backups: free database tiers may pause when inactive, impose storage limits and omit managed backups.
 
-SQLite and the in-process queue suit one server; swap in PostgreSQL (the repository layer isolates all SQL) and a broker (RabbitMQ/SQS)
-behind `ScoringQueue`'s interface to scale. Use a production WSGI server (gunicorn/waitress) behind HTTPS, set `PROOFHIRE_SECRET`, `ENGINE_KEY`,
-`GITHUB_TOKEN`, turn demo data off, and replace the in-memory login throttle with a shared store. The SSRF guard resolves DNS before connecting
-(a determined DNS-rebinding attack is not covered). Uploaded files are stored on local disk. The UI is vanilla JS rather than React because
-the build tooling could not be installed where this was built; the REST API is framework-neutral if you want to port it.
+After the first start, create the initial administrator interactively (no default admin password is shipped):
+
+```sh
+docker compose exec web python -m backend.bootstrap_admin
+```
+
+The command refuses to create another administrator once one exists. Sign in through `/#/login/admin` with the password you set.
+
+Set `GITHUB_TOKEN` to a GitHub fine-grained token with public repository read access to reduce rate-limit interruptions. Recorded fictional repository fixtures are disabled in production. If the GitHub API is unavailable or rate-limited, the submission remains queued for retry instead of being scored as a missing repository.
+
+## Scoring model and data limits
+
+The checked-in estimator was fitted to synthetic labels generated from a hand-written rubric. Its validation metrics only measured how well it copied those synthetic labels, so runtime scoring applies that rubric directly by default. The output is reproducible and explainable, but it is not an empirically validated prediction of hiring outcomes. Building a validated predictive model requires human-labelled real projects; do not claim predictive accuracy until that dataset has been collected and independently evaluated. `python -m engine.train` requires the reviewed CSV at `engine/data/labelled_projects.csv`. Install `requirements-training.txt` to train or serve an experimental estimator. Review its cross-validation report before deployment. For Docker, set `INSTALL_TRAINING=1` when building and `ENGINE_USE_TRAINED_MODEL=1` at runtime; the image includes the checked-in model artifact. The runtime loader refuses synthetic training artifacts. Synthetic training remains available only through the explicit research-only `--allow-synthetic` option.
+
+The default Docker image contains only production dependencies and uses a non-root account. For a human-labelled model, provide its reviewed artifact at `engine/models/proofscore_model.joblib` before building with `INSTALL_TRAINING=1`. Do not enable trained-model scoring with an artifact trained on synthetic labels.
+
+Repository analysis reads metadata, languages, README, the default branch's recursive file tree and commit-count metadata through GitHub's API. It does not clone or execute repositories. A truncated GitHub file tree is marked as partial evidence; rate limits and transient upstream failures are retried. Only public repositories are supported.
+
+## Configuration reference
+
+`PROOFHIRE_SECRET` signs application and OAuth state. `ENGINE_KEY` authenticates web-to-engine requests. `DATABASE_URL` selects PostgreSQL and is required in production; omit it only for local SQLite development. `ENGINE_URL` configures the engine endpoint. `ENGINE_MODE=offline` is available for isolated development; production uses `live`. `ENGINE_FIXTURES` is off by default and should remain off outside isolated tests.

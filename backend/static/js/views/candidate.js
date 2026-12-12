@@ -254,16 +254,49 @@ export async function takeAssessment(params, ctx) {
   return root;
 }
 
-// ------------------------------------------------------------------ S5 jobs, messages, profile
+// ------------------------------------------------------------------ S5 jobs, applications, messages, profile
 export async function jobs(_p, ctx) {
-  return h('div', null, pageHead('Job listings', 'Listings are ranked by how many of the required skills appear on your profile.'), await jobBrowser(ctx, { showMatch: true }));
+  return h('div', null, pageHead('Job listings', 'Listings are ranked by how many of the required skills appear on your profile. Apply or message the recruiter from any listing.'),
+    await jobBrowser(ctx, { showMatch: true, actions: true }));
+}
+
+const APP_STATUS = { PENDING: ['warn', 'clock', 'Pending'], ACCEPTED: ['', 'check', 'Accepted'], REJECTED: ['bad', 'alert', 'Declined'], WITHDRAWN: ['grey', 'file', 'Withdrawn'] };
+
+export async function applications() {
+  const root = h('div');
+  async function load() {
+    const list = await api('GET', '/candidate/applications');
+    put(root, pageHead('My applications', 'Track the roles you have applied to. You can apply from any job listing.'),
+      list.length ? h('div', { class: 'stack' }, list.map(row)) : empty('You have not applied to any roles yet.', h('a', { class: 'btn', href: '#/candidate/jobs', style: 'margin-top:12px' }, icon('briefcase', 14), 'Browse opportunities')));
+  }
+  function row(a) {
+    const m = APP_STATUS[a.status] || ['grey', 'file', a.status];
+    return card([h('div', { class: 'row between' }, h('div', null, h('h2', null, a.job_title), h('div', { class: 'small mute' }, `${a.company}${a.job_location ? ' - ' + a.job_location : ''} - ${a.job_field}`)),
+      h('span', { class: 'chip ' + m[0] }, icon(m[1], 12), m[2])),
+      a.message && h('p', { class: 'small', style: 'margin:8px 0' }, a.message),
+      h('div', { class: 'row between' }, h('div', { class: 'small mute' }, `Applied ${fmtDate(a.applied_at)} - ${a.recruiter_name} (${a.recruiter_company})`),
+        (a.status === 'PENDING' || a.status === 'ACCEPTED') && h('button', { class: 'btn ghost small', type: 'button', onclick: async () => {
+          const ok = await confirmBox({ title: 'Withdraw application?', text: `Withdraw your application to ${a.job_title}? You cannot undo this.`, confirm: 'Withdraw', danger: true });
+          if (!ok) return;
+          try { await api('POST', `/candidate/applications/${a.id}/withdraw`); toast('Application withdrawn.'); load(); } catch (e) { toast(e.message, { error: true }); }
+        } }, 'Withdraw'))]);
+  }
+  await load();
+  return root;
 }
 
 export async function messages() {
-  const list = await api('GET', '/candidate/contact-requests');
-  return h('div', null, pageHead('Messages from recruiters', 'Recruiters can only contact you after one of your exhibits has been scored.'),
-    list.length ? h('div', { class: 'stack' }, list.map((m) => card([h('div', { class: 'row between' }, h('strong', null, `${m.recruiter_name} - ${m.company}`), h('span', { class: 'small mute' }, fmtDateTime(m.sent_at))), h('p', { style: 'margin-top:8px;white-space:pre-wrap' }, m.message)])))
-      : empty('No messages yet. Keep improving your ProofScore - recruiters search by it.'));
+  const [inbox, sent] = await Promise.all([api('GET', '/candidate/contact-requests'), api('GET', '/candidate/sent-messages')]);
+  const sentBy = new Map();
+  sent.forEach((m) => { if (!sentBy.has(m.recruiter_id)) sentBy.set(m.recruiter_id, { name: m.recruiter_name, company: m.recruiter_company, items: [] }); sentBy.get(m.recruiter_id).items.push(m); });
+  return h('div', null, pageHead('Messages', 'Recruiters can only contact you after one of your exhibits has been scored. You can also message a recruiter from any job listing.'),
+    inbox.length ? h('div', { class: 'stack' }, inbox.map((m) => card([h('div', { class: 'row between' }, h('strong', null, `${m.recruiter_name} - ${m.company}`), h('span', { class: 'small mute' }, fmtDateTime(m.sent_at))), h('p', { style: 'margin-top:8px;white-space:pre-wrap' }, m.message)])))
+      : empty('No messages from recruiters yet. Keep improving your ProofScore - recruiters search by it.'),
+    h('div', { class: 'spacer' }), h('h2', { class: 'cm', style: 'margin-bottom:12px' }, 'Sent messages'),
+    sent.length ? h('div', { class: 'stack' }, [...sentBy.entries()].map(([id, c]) => card([
+      h('div', { class: 'row between' }, h('strong', null, `${c.name} - ${c.company}`), h('a', { class: 'btn ghost small', href: '#/candidate/jobs' }, icon('message', 13), 'Find a job')),
+      h('div', { class: 'stack', style: 'margin-top:12px' }, c.items.map((m) => h('div', { class: 'item-card' }, m.job_title && h('div', { class: 'small mute' }, `Re: ${m.job_title}`), h('div', { class: 'small mute' }, fmtDateTime(m.sent_at)), h('p', { style: 'white-space:pre-wrap;margin-top:4px' }, m.message))))])))
+      : empty('You have not messaged any recruiters yet. Open a job listing and choose Message recruiter.'));
 }
 
 export async function profile(_p, ctx) {

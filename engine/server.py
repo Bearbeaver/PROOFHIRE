@@ -47,6 +47,8 @@ def validate_bundle(b):
 def create_app(model=None, github=None, pages=None, key=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
+    if os.environ.get("PROOFHIRE_ENV", "development").lower() == "production" and not os.environ.get("ENGINE_KEY"):
+        raise RuntimeError("Production engine requires the ENGINE_KEY environment variable")
     key = key or os.environ.get("ENGINE_KEY", "dev-engine-key")
     model = model or ensure_model()
     if github is None:
@@ -54,7 +56,9 @@ def create_app(model=None, github=None, pages=None, key=None):
             live = OfflineFetcher()
         else:
             live = GitHubFetcher(token=os.environ.get("GITHUB_TOKEN"))
-        fixtures = FixtureFetcher(FIXTURES) if os.environ.get("ENGINE_FIXTURES", "1") == "1" else None
+        # Recorded fictional repositories are useful for tests, but must never
+        # override live analysis of a candidate's actual project link.
+        fixtures = FixtureFetcher(FIXTURES) if os.environ.get("ENGINE_FIXTURES", "0") == "1" else None
         github = CompositeFetcher(fixtures, live)
     pages = pages or PageFetcher()
 
@@ -63,7 +67,7 @@ def create_app(model=None, github=None, pages=None, key=None):
 
     @app.get("/health")
     def health():
-        card = model_card()
+        card = model_card(model)
         return jsonify({"status": "ok", "model_version": model.version, "trained_on": model.trained_on,
                         "selected_algorithm": card.get("selected"), "cv_results": card.get("cv_results"),
                         "note": card.get("note")})

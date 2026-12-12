@@ -57,32 +57,28 @@ class AuthService:
         self.c.app.throttle.reset(key)
         return self._session(u)
 
-    def social_login(self, provider, email, name, role, company=None, field=None):
-        """Stand-in for OAuth: signs in or creates the account for a verified provider e-mail.
-        Swap the controller call for a real Google/Apple/LinkedIn code exchange once client IDs exist."""
+    def social_login(self, provider, profile, role, company=None, field=None):
+        """Create or sign into an account from a provider-verified OIDC profile."""
         import secrets
-        if provider not in ("google", "apple", "linkedin"):
+        if provider not in ("google", "apple"):
             raise ApiError("INVALID_PROVIDER", "Unsupported sign-in provider.", 400)
+        if not isinstance(profile, dict) or profile.get("email_verified") not in (True, "true", "True"):
+            raise ApiError("UNVERIFIED_PROVIDER_EMAIL", "The identity provider did not verify this e-mail address.", 401)
+        email = profile.get("email", "")
         email = (email or "").strip().lower()
         if not EMAIL_RE.match(email) or len(email) > 254:
             raise ApiError("INVALID_EMAIL", "Enter a valid e-mail address.", 400, {"field": "email"})
+        if role not in ("CANDIDATE", "RECRUITER"):
+            raise ApiError("INVALID_ROLE", "Choose Candidate or Recruiter.", 400)
         u = self.c.users.find_by_email(email)
         if u:
             if u["status"] != "ACTIVE":
                 raise ApiError("ACCOUNT_" + u["status"], "This account has been " + u["status"].lower() + ". Contact an administrator.", 403)
+            if u["role"] != role:
+                raise ApiError("ROLE_MISMATCH", "This e-mail is registered in a different portal.", 403)
             return self._session(u)
-        if role not in ("CANDIDATE", "RECRUITER"):
-            raise ApiError("INVALID_ROLE", "Choose Candidate or Recruiter.", 400)
-        return self.register(name or email.split("@")[0].replace(".", " ").title(), email, secrets.token_urlsafe(18) + "aA1", role, company or "Independent", field)
-
-    def demo_login(self, role):
-        if not self.c.cfg.seed_demo:
-            raise ApiError("DEMO_DISABLED", "Demo accounts are disabled.", 403)
-        email = {"CANDIDATE": "alex.chen@proofhire.dev", "RECRUITER": "nova@techcorp.com", "ADMIN": "admin@proofhire.dev"}.get(role)
-        u = self.c.users.find_by_email(email) if email else None
-        if not u or u["status"] != "ACTIVE":
-            raise not_found("Demo account")
-        return self._session(u)
+        display_name = profile.get("name") or email.split("@")[0].replace(".", " ").title()
+        return self.register(display_name, email, secrets.token_urlsafe(32) + "aA1", role, company or "Independent", field)
 
     def _session(self, u):
         return {"token": self.c.app.tokens.issue(u["id"], u["role"]), "user": public_user(u)}

@@ -145,7 +145,7 @@ class SubmissionRepository(Repo):
             self.add_evidence(sid, it)
 
     def evidence_for(self, sid):
-        return self.all("SELECT * FROM evidence WHERE submission_id=? ORDER BY rowid", (sid,))
+        return self.all("SELECT * FROM evidence WHERE submission_id=? ORDER BY id", (sid,))
 
     def find_evidence(self, eid):
         return self.one("SELECT * FROM evidence WHERE id=?", (eid,))
@@ -273,7 +273,7 @@ class AuditRepository(Repo):
 
     def list(self, limit=200):
         return self.all("""SELECT a.*, u.name AS actor_name FROM audit_log a JOIN users u ON u.id=a.actor_id
-                           ORDER BY a.timestamp DESC, a.rowid DESC LIMIT ?""", (limit,))
+                           ORDER BY a.timestamp DESC, a.id DESC LIMIT ?""", (limit,))
 
 
 class ConfigRepository(Repo):
@@ -311,13 +311,19 @@ class JobRepository(Repo):
             r["skills"] = json.loads(r["skills"])
         return rows
 
+    def find(self, jid):
+        r = self.one("SELECT * FROM job WHERE id=?", (jid,))
+        if r:
+            r["skills"] = json.loads(r["skills"])
+        return r
+
 
 class NotificationRepository(Repo):
     def add(self, uid, kind, message, link=None):
         self.run("INSERT INTO notification(id,user_id,kind,message,link,created_at) VALUES (?,?,?,?,?,?)", (new_id(), uid, kind, message, link, now()))
 
     def list(self, uid, limit=30):
-        return self.all("SELECT id,kind,message,link,created_at,is_read FROM notification WHERE user_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?", (uid, limit))
+        return self.all("SELECT id,kind,message,link,created_at,is_read FROM notification WHERE user_id=? ORDER BY created_at DESC, id DESC LIMIT ?", (uid, limit))
 
     def unread(self, uid):
         return self.one("SELECT COUNT(*) AS n FROM notification WHERE user_id=? AND is_read=0", (uid,))["n"]
@@ -336,7 +342,81 @@ class AssessmentRepository(Repo):
                  (new_id(), cid, field, correct, total, int(passed), now(), valid_until))
 
     def latest_passed(self, cid, field):
-        return self.one("SELECT * FROM assessment_attempt WHERE candidate_id=? AND field=? AND passed=1 ORDER BY taken_at DESC, rowid DESC LIMIT 1", (cid, field))
+        return self.one("SELECT * FROM assessment_attempt WHERE candidate_id=? AND field=? AND passed=1 ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, field))
 
     def last_attempt(self, cid, field):
-        return self.one("SELECT * FROM assessment_attempt WHERE candidate_id=? AND field=? ORDER BY taken_at DESC, rowid DESC LIMIT 1", (cid, field))
+        return self.one("SELECT * FROM assessment_attempt WHERE candidate_id=? AND field=? ORDER BY taken_at DESC, id DESC LIMIT 1", (cid, field))
+
+
+class JobApplicationRepository(Repo):
+    def apply(self, job_id, candidate_id, recruiter_id, message):
+        aid = new_id()
+        self.run("""INSERT INTO job_application(id,job_id,candidate_id,recruiter_id,message,status,applied_at)
+                    VALUES (?,?,?,?,?,'PENDING',?)""", (aid, job_id, candidate_id, recruiter_id, message, now()))
+        return aid
+
+    def exists(self, job_id, candidate_id):
+        return bool(self.one("SELECT 1 AS x FROM job_application WHERE job_id=? AND candidate_id=?", (job_id, candidate_id)))
+
+    def status_map(self, candidate_id):
+        """job_id -> application status, for the candidate's job listings."""
+        return {r["job_id"]: r["status"] for r in
+                self.all("SELECT job_id, status FROM job_application WHERE candidate_id=?", (candidate_id,))}
+
+    def for_candidate(self, cid):
+        return self.all("""SELECT ja.id, ja.job_id, ja.status, ja.applied_at, ja.message,
+                                  j.title AS job_title, j.company, j.field AS job_field, j.location AS job_location,
+                                  r.company AS recruiter_company, u.name AS recruiter_name
+                           FROM job_application ja
+                           JOIN job j ON j.id = ja.job_id
+                           JOIN recruiter r ON r.id = ja.recruiter_id
+                           JOIN users u ON u.id = ja.recruiter_id
+                           WHERE ja.candidate_id=? ORDER BY ja.applied_at DESC""", (cid,))
+
+    def for_recruiter(self, rid):
+        return self.all("""SELECT ja.id, ja.job_id, ja.status, ja.applied_at, ja.message,
+                                  j.title AS job_title, j.field AS job_field, j.company,
+                                  ja.candidate_id, u.name AS candidate_name, c.field AS candidate_field,
+                                  (SELECT MAX(ps.overall_score) FROM submission s JOIN proof_score ps ON ps.submission_id = s.id
+                                   WHERE s.candidate_id = ja.candidate_id AND s.status='SCORED' AND s.moderation!='REMOVED') AS best_score
+                           FROM job_application ja
+                           JOIN job j ON j.id = ja.job_id
+                           JOIN candidate c ON c.id = ja.candidate_id
+                           JOIN users u ON u.id = ja.candidate_id
+                           WHERE ja.recruiter_id=? ORDER BY ja.applied_at DESC""", (rid,))
+
+    def find(self, app_id):
+        return self.one("SELECT * FROM job_application WHERE id=?", (app_id,))
+
+    def set_status(self, app_id, status):
+        self.run("UPDATE job_application SET status=? WHERE id=?", (status, app_id))
+
+
+class CandidateMessageRepository(Repo):
+    def add(self, candidate_id, recruiter_id, job_id, message):
+        mid = new_id()
+        self.run("INSERT INTO candidate_message(id,candidate_id,recruiter_id,job_id,message,sent_at) VALUES (?,?,?,?,?,?)",
+                 (mid, candidate_id, recruiter_id, job_id, message, now()))
+        return mid
+
+    def for_recruiter(self, rid):
+        return self.all("""SELECT cm.id, cm.candidate_id, cm.job_id, cm.message, cm.sent_at,
+                                  u.name AS candidate_name, c.field AS candidate_field, j.title AS job_title
+                           FROM candidate_message cm
+                           JOIN users u ON u.id = cm.candidate_id
+                           JOIN candidate c ON c.id = cm.candidate_id
+                           LEFT JOIN job j ON j.id = cm.job_id
+                           WHERE cm.recruiter_id=? ORDER BY cm.sent_at DESC""", (rid,))
+
+    def for_candidate(self, cid):
+        return self.all("""SELECT cm.id, cm.recruiter_id, cm.job_id, cm.message, cm.sent_at,
+                                  u.name AS recruiter_name, r.company AS recruiter_company, j.title AS job_title
+                           FROM candidate_message cm
+                           JOIN users u ON u.id = cm.recruiter_id
+                           JOIN recruiter r ON r.id = cm.recruiter_id
+                           LEFT JOIN job j ON j.id = cm.job_id
+                           WHERE cm.candidate_id=? ORDER BY cm.sent_at DESC""", (cid,))
+
+    def last_sent(self, cid, rid):
+        r = self.one("SELECT sent_at FROM candidate_message WHERE candidate_id=? AND recruiter_id=? ORDER BY sent_at DESC LIMIT 1", (cid, rid))
+        return r["sent_at"] if r else None

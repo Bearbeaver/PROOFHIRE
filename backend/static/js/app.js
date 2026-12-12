@@ -11,8 +11,8 @@ const HOME = { CANDIDATE: '#/candidate/overview', RECRUITER: '#/recruiter/search
 const PORTAL = { CANDIDATE: 'candidate', RECRUITER: 'recruiter', ADMIN: 'admin' };
 const NAV = {
   CANDIDATE: [['#/candidate/overview', 'Overview', 'grid'], ['#/candidate/portfolio', 'Evidence locker', 'archive'], ['#/candidate/add', 'Add evidence', 'plus'], ['#/candidate/assessments', 'Assessments', 'check'],
-    ['#/candidate/jobs', 'Opportunities', 'briefcase'], ['#/candidate/messages', 'Messages', 'message'], ['#/candidate/profile', 'Profile', 'file']],
-  RECRUITER: [['#/recruiter/search', 'Candidate search', 'search'], ['#/recruiter/shortlist', 'Shortlist', 'bookmark'], ['#/recruiter/jobs', 'Jobs', 'building'], ['#/recruiter/messages', 'Messages', 'message']],
+    ['#/candidate/jobs', 'Opportunities', 'briefcase'], ['#/candidate/applications', 'Applications', 'clipboard'], ['#/candidate/messages', 'Messages', 'message'], ['#/candidate/profile', 'Profile', 'file']],
+  RECRUITER: [['#/recruiter/search', 'Candidate search', 'search'], ['#/recruiter/shortlist', 'Shortlist', 'bookmark'], ['#/recruiter/jobs', 'Jobs', 'building'], ['#/recruiter/applications', 'Applications', 'clipboard'], ['#/recruiter/messages', 'Messages', 'message']],
   ADMIN: [['#/admin/dashboard', 'Dashboard', 'shield'], ['#/admin/registers', 'Registers', 'file'], ['#/admin/audit', 'Audit log', 'clock'], ['#/admin/settings', 'Settings', 'refresh']],
 };
 // [pattern, view, role (null = public), page title]
@@ -20,6 +20,7 @@ const ROUTES = [
   ['#/', pub.landing, null, 'ProofHire'],
   ['#/login/:role', (p, c) => pub.auth('login')(p, c), null, 'Log in'],
   ['#/register/:role', (p, c) => pub.auth('register')(p, c), null, 'Create account'],
+  ['#/oauth/complete', pub.oauthComplete, null, 'Completing sign-in'],
   ['#/candidate/overview', cand.overview, 'CANDIDATE', 'Overview'],
   ['#/candidate/portfolio', cand.portfolio, 'CANDIDATE', 'Portfolio'],
   ['#/candidate/add', cand.evidenceForm, 'CANDIDATE', 'Add evidence'],
@@ -28,6 +29,7 @@ const ROUTES = [
   ['#/candidate/assessments', cand.assessments, 'CANDIDATE', 'Assessments'],
   ['#/candidate/assessments/take/:field', cand.takeAssessment, 'CANDIDATE', 'Assessment'],
   ['#/candidate/jobs', cand.jobs, 'CANDIDATE', 'Job listings'],
+  ['#/candidate/applications', cand.applications, 'CANDIDATE', 'My applications'],
   ['#/candidate/messages', cand.messages, 'CANDIDATE', 'Messages'],
   ['#/candidate/profile', cand.profile, 'CANDIDATE', 'Profile'],
   ['#/recruiter/search', rec.search, 'RECRUITER', 'Candidate search'],
@@ -35,13 +37,14 @@ const ROUTES = [
   ['#/recruiter/shortlist', rec.shortlist, 'RECRUITER', 'Shortlist'],
   ['#/recruiter/messages', rec.messages, 'RECRUITER', 'Messages'],
   ['#/recruiter/jobs', rec.jobs, 'RECRUITER', 'Jobs'],
+  ['#/recruiter/applications', rec.applications, 'RECRUITER', 'Applications'],
   ['#/admin/dashboard', adm.dashboard, 'ADMIN', 'Dashboard'],
   ['#/admin/registers', adm.registers, 'ADMIN', 'Registers'],
   ['#/admin/audit', adm.audit, 'ADMIN', 'Audit log'],
   ['#/admin/settings', adm.settings, 'ADMIN', 'Settings'],
 ].map(([pat, view, role, title]) => ({ re: new RegExp('^' + pat.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), view, role, title }));
 
-const state = { meta: { fields: [], demo: false }, cleanups: [], navId: 0, shell: null, notifTimer: null };
+const state = { meta: { fields: [], oauth: {} }, cleanups: [], navId: 0, shell: null, notifTimer: null };
 
 export const ctx = {
   get user() { return (session.get() || {}).user || null; },
@@ -165,8 +168,9 @@ async function route() {
   const id = ++state.navId;
   state.cleanups.splice(0).forEach((fn) => { try { fn(); } catch { /* ignore */ } });
   const hash = location.hash || '#/';
+  const routeHash = hash.split('?')[0];
   const s = session.get();
-  const found = ROUTES.map((r) => [r, r.re.exec(hash)]).find(([, m]) => m);
+  const found = ROUTES.map((r) => [r, r.re.exec(routeHash)]).find(([, m]) => m);
   const app = document.getElementById('app');
   if (!found) { return ctx.navigate(s ? HOME[s.user.role] : '#/'); }
   const [r, m] = found;

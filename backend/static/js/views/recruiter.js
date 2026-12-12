@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { ago, askReason, field, fmtDateTime, h, icon, option, put, s10, toast } from '../dom.js';
+import { ago, askReason, field, fmtDate, fmtDateTime, h, icon, option, put, s10, toast } from '../dom.js';
 import { assessmentChip, card, chips, empty, evidenceList, pageHead, scorePill, scoreView } from '../components.js';
 import { jobBrowser, jobCards } from './shared.js';
 
@@ -144,13 +144,45 @@ export async function jobs(_p, ctx) {
   return h('div', null, pageHead('Jobs', 'Listings you post are visible to candidates.'), h('div', { class: 'grid2', style: 'align-items:start' }, form, h('div', null, h('h2', { style: 'margin-bottom:12px' }, 'Your listings'), mine)));
 }
 
-// ------------------------------------------------------------------ sent messages
+// ------------------------------------------------------------------ applications
+const APP_STATUS = { PENDING: ['warn', 'clock', 'Pending'], ACCEPTED: ['', 'check', 'Accepted'], REJECTED: ['bad', 'alert', 'Declined'], WITHDRAWN: ['grey', 'file', 'Withdrawn'] };
+
+export async function applications() {
+  const root = h('div');
+  async function load() {
+    const list = await api('GET', '/recruiter/applications');
+    put(root, pageHead('Applications', 'Candidates who have applied to your job listings. Their best ProofScore is shown so you can prioritise.'),
+      list.length ? h('div', { class: 'stack' }, list.map(row)) : empty('No applications yet. Candidates can apply from your job listings.', h('a', { class: 'btn', href: '#/recruiter/jobs', style: 'margin-top:12px' }, icon('building', 14), 'Post a job')));
+  }
+  function row(a) {
+    const m = APP_STATUS[a.status] || ['grey', 'file', a.status];
+    return card([h('div', { class: 'row between' }, h('div', null, h('a', { href: `#/recruiter/candidate/${a.candidate_id}`, style: 'font-weight:600;font-size:15px' }, a.candidate_name), h('div', { class: 'small mute', style: 'margin-top:2px' }, `Applied to ${a.job_title} - ${a.job_field}`)),
+      h('div', { class: 'row', style: 'gap:10px' }, a.best_score != null && scorePill(a.best_score), h('span', { class: 'chip ' + m[0] }, icon(m[1], 12), m[2]))),
+      a.message && h('p', { class: 'small', style: 'margin:8px 0' }, a.message),
+      h('div', { class: 'row between' }, h('div', { class: 'small mute' }, `Applied ${fmtDate(a.applied_at)}`),
+        a.status === 'PENDING' && h('div', { class: 'row', style: 'gap:8px' },
+          h('button', { class: 'btn small', type: 'button', onclick: async () => { try { await api('POST', `/recruiter/applications/${a.id}/status`, { status: 'ACCEPTED' }); toast(`${a.candidate_name} accepted.`); load(); } catch (e) { toast(e.message, { error: true }); } } }, icon('check', 13), 'Accept'),
+          h('button', { class: 'btn ghost small', type: 'button', onclick: async () => { try { await api('POST', `/recruiter/applications/${a.id}/status`, { status: 'REJECTED' }); toast(`${a.candidate_name} declined.`); load(); } catch (e) { toast(e.message, { error: true }); } } }, icon('x', 13), 'Decline')))]);
+  }
+  await load();
+  return root;
+}
+
+// ------------------------------------------------------------------ messages (inbox + sent)
 export async function messages() {
-  const list = await api('GET', '/recruiter/messages');
-  const byCand = new Map();
-  list.forEach((m) => { if (!byCand.has(m.candidate_id)) byCand.set(m.candidate_id, { name: m.candidate_name, field: m.field, items: [] }); byCand.get(m.candidate_id).items.push(m); });
-  return h('div', null, pageHead('Messages', 'Every message you have sent to candidates. Candidates see them in their own Messages tab.'),
-    list.length ? h('div', { class: 'stack' }, [...byCand.entries()].map(([id, c]) => card([
+  const [inbox, sent] = await Promise.all([api('GET', '/recruiter/inbox'), api('GET', '/recruiter/messages')]);
+  const inboxBy = new Map(), sentBy = new Map();
+  inbox.forEach((m) => { if (!inboxBy.has(m.candidate_id)) inboxBy.set(m.candidate_id, { name: m.candidate_name, field: m.candidate_field, items: [] }); inboxBy.get(m.candidate_id).items.push(m); });
+  sent.forEach((m) => { if (!sentBy.has(m.candidate_id)) sentBy.set(m.candidate_id, { name: m.candidate_name, field: m.field, items: [] }); sentBy.get(m.candidate_id).items.push(m); });
+  return h('div', null, pageHead('Messages', 'Messages candidates have sent you about your listings, plus the messages you have sent them.'),
+    h('h2', { class: 'cm', style: 'margin-bottom:12px' }, 'From candidates'),
+    inbox.length ? h('div', { class: 'stack' }, [...inboxBy.entries()].map(([id, c]) => card([
+      h('div', { class: 'row between' }, h('div', null, h('a', { href: `#/recruiter/candidate/${id}` }, h('strong', null, c.name)), h('div', { class: 'small mute' }, c.field)),
+        h('a', { class: 'btn ghost small', href: '#/recruiter/applications' }, icon('check', 13), 'Applications')),
+      h('div', { class: 'stack', style: 'margin-top:12px' }, c.items.map((m) => h('div', { class: 'item-card' }, m.job_title && h('div', { class: 'small mute' }, `Re: ${m.job_title}`), h('div', { class: 'small mute' }, fmtDateTime(m.sent_at)), h('p', { style: 'white-space:pre-wrap;margin-top:4px' }, m.message))))])))
+      : empty('No messages from candidates yet. They can reach you from any of your job listings.'),
+    h('div', { class: 'spacer' }), h('h2', { class: 'cm', style: 'margin-bottom:12px' }, 'You sent'),
+    sent.length ? h('div', { class: 'stack' }, [...sentBy.entries()].map(([id, c]) => card([
       h('div', { class: 'row between' }, h('div', null, h('a', { href: `#/recruiter/candidate/${id}` }, h('strong', null, c.name)), h('div', { class: 'small mute' }, c.field)),
         h('a', { class: 'btn ghost small', href: `#/recruiter/candidate/${id}` }, icon('message', 13), 'Send another')),
       h('div', { class: 'stack', style: 'margin-top:12px' }, c.items.map((m) => h('div', { class: 'item-card' }, h('div', { class: 'small mute' }, fmtDateTime(m.sent_at)), h('p', { style: 'white-space:pre-wrap;margin-top:4px' }, m.message))))])))

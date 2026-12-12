@@ -1,7 +1,6 @@
 """Start the ProofScore Engine (port 5001) and the web application (port 5000).
 
-    python run_all.py            # demo data on (default)
-    PROOFHIRE_SEED_DEMO=0 python run_all.py
+    python run_all.py
 
 Open http://127.0.0.1:5000
 """
@@ -32,7 +31,7 @@ def main():
     env = dict(os.environ, ENGINE_PORT=ENGINE_PORT, PORT=WEB_PORT, ENGINE_URL=f"http://127.0.0.1:{ENGINE_PORT}")
     procs = []
     try:
-        print("Starting ProofScore Engine (first start trains the model, ~30 s)...")
+        print("Starting ProofScore Engine...")
         procs.append(subprocess.Popen([sys.executable, "-m", "engine.server"], cwd=ROOT, env=env))
         if not wait_for(f"http://127.0.0.1:{ENGINE_PORT}/health"):
             print("Engine did not start in time."); return 1

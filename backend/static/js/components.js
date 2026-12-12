@@ -36,7 +36,7 @@ export function skeleton() {
     h('div', { class: 'grid3', style: 'margin-top:18px' }, [1, 2, 3].map(() => h('div', { class: 'skeleton block' }))));
 }
 export function card(children, { chrome = null, cls = '' } = {}) {
-  const dots = ['#f85149', '#d29922', '#3fb950'].map((c) => h('span', { class: 'dot', style: `background:${c}` }));
+  const dots = ['#f85149', '#d29922', '#27a745'].map((c) => h('span', { class: 'dot', style: `background:${c}` }));
   return h('section', { class: 'card ' + cls }, chrome && h('div', { class: 'card-chrome', 'aria-hidden': 'true' }, dots, h('span', { style: 'margin-left:8px' }, chrome)), h('div', { class: 'card-body' }, children));
 }
 export function pageHead(title, sub, actions) {
@@ -72,7 +72,7 @@ export function scoreView(sc, { advice = true, animate = true } = {}) {
   else if (sc.gaps && sc.gaps.length) add(right, h('h3', { class: 'cm', style: 'margin-bottom:8px' }, 'Areas still developing'), chips(sc.gaps, 'warn'));
   add(right, h('details', { style: 'margin-top:18px' }, h('summary', { class: 'mute small', style: 'cursor:pointer' }, 'What was measured'),
     h('ul', { class: 'small', style: 'padding-left:18px' }, sc.facts.map((f) => h('li', null, f))),
-    h('p', { class: 'footer-note' }, `Scored by ${sc.model_version}${sc.model_version === 'demo-seed' ? ' (demo data)' : ''} - data quality: ${sc.data_quality}. Prototype model trained on synthetic data; treat scores as indicative.`)));
+    h('p', { class: 'footer-note' }, `Scored by ${sc.model_version} · data quality: ${sc.data_quality}. Evidence scores support review and are not a hiring decision.`)));
   return h('div', { class: 'grid2' + (animate ? ' anim' : '') }, left, right);
 }
 import { scoreRing as scoreRingEl, radar as radarEl } from './charts.js';

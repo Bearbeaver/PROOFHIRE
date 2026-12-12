@@ -132,7 +132,7 @@ def path_stats(paths: list[str]) -> dict:
     clean = []
     for p in paths:
         parts = p.split("/")
-        if any(part in IGNORED_DIRS for part in parts[:-1]):
+        if any(part.lower() in IGNORED_DIRS for part in parts[:-1]):
             continue
         clean.append(p)
     dirs, depth = set(), 0
@@ -245,7 +245,11 @@ def build_raw_features(bundle: dict, github: list, pages: list, now: datetime | 
             notes.append("repo_unreachable")
             facts.append(f"Could not access {it.get('url')} (private, missing or rate-limited) - it earned no technical credit.")
             continue
-        analysed += 1
+        paths_complete = sig.get("paths_complete", True)
+        # GitHub truncates very large recursive trees. Keep their available
+        # metadata, but report half evidence coverage rather than claiming a
+        # complete file-level inspection.
+        analysed += 1.0 if paths_complete else 0.5
         ps = path_stats(sig.get("paths", []))
         rs = readme_stats(sig.get("readme", ""))
         readme_texts.append(sig.get("readme", ""))
@@ -279,6 +283,9 @@ def build_raw_features(bundle: dict, github: list, pages: list, now: datetime | 
         if p and (latest_push is None or p > latest_push):
             latest_push = p
         bits = [f"{ps['files']} files ({ps['source']} source)", f"{ps['tests']} test files"]
+        if not paths_complete:
+            bits.append("repository tree incomplete; file-based signals may be understated")
+            notes.append("repo_tree_incomplete")
         bits.append("CI configured" if ps["ci"] else "no CI configuration")
         bits.append(f"README {rs['len']} chars" + (" with install/usage sections" if rs["install"] and rs["usage"] else ""))
         if sig.get("commits"):

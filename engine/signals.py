@@ -14,7 +14,7 @@ import re
 import socket
 import threading
 import time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 import requests
 
@@ -101,8 +101,14 @@ class GitHubFetcher:
             r = self.s.get(GITHUB_API + path, timeout=self.timeout, headers=headers)
         except requests.RequestException as e:
             raise UpstreamUnavailable(f"GitHub unreachable: {e.__class__.__name__}") from e
-        if r.status_code in (403, 429) and (r.headers.get("X-RateLimit-Remaining") == "0" or r.status_code == 429):
-            raise UpstreamRateLimited("GitHub API rate limit reached")
+        if r.status_code in (403, 429):
+            message = ""
+            try:
+                message = str(r.json().get("message", "")).lower()
+            except (ValueError, AttributeError):
+                pass
+            if r.status_code == 429 or r.headers.get("X-RateLimit-Remaining") == "0" or "rate limit" in message:
+                raise UpstreamRateLimited("GitHub API rate limit reached")
         if r.status_code >= 500:
             raise UpstreamUnavailable(f"GitHub error {r.status_code}")
         return r
@@ -128,10 +134,15 @@ class GitHubFetcher:
         rr = self._get(base + "/readme", raw=True)
         readme = rr.text[:100_000] if rr.status_code == 200 else ""
         paths = []
-        branch = meta.get("default_branch", "main")
+        branch = quote(meta.get("default_branch") or "main", safe="")
         tr = self._get(f"{base}/git/trees/{branch}?recursive=1")
+        paths_complete = tr.status_code == 200
         if tr.status_code == 200:
-            paths = [t["path"] for t in tr.json().get("tree", []) if t.get("type") == "blob"][:8000]
+            tree = tr.json()
+            paths_complete = not bool(tree.get("truncated"))
+            # GitHub caps recursive trees at 100,000 entries. Keep every entry it
+            # returns; slicing here used to silently discard tests/config files.
+            paths = [t["path"] for t in tree.get("tree", []) if t.get("type") == "blob"]
         commits = 0
         cr = self._get(base + "/commits?per_page=1")
         if cr.status_code == 200:
@@ -145,6 +156,7 @@ class GitHubFetcher:
             "license": bool(meta.get("license")), "homepage": bool(meta.get("homepage")),
             "created_at": meta.get("created_at"), "pushed_at": meta.get("pushed_at"),
             "commits": commits, "readme": readme, "paths": paths,
+            "paths_complete": paths_complete,
         }
 
 

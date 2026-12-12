@@ -52,6 +52,10 @@ class Services:
     def notes_repo(self): return R.NotificationRepository(self.conn)
     @cached_property
     def assess_repo(self): return R.AssessmentRepository(self.conn)
+    @cached_property
+    def applications(self): return R.JobApplicationRepository(self.conn)
+    @cached_property
+    def candidate_msgs(self): return R.CandidateMessageRepository(self.conn)
 
     # services
     @cached_property

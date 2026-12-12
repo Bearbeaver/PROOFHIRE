@@ -1,5 +1,4 @@
-import { api, session } from './api.js';
-import { h, svg, toast } from './dom.js';
+import { h, svg } from './dom.js';
 
 // ---------------------------------------------------------------- per-portal animated backdrops
 // candidate = IT (code rain + network), recruiter = corporate (skyline + growth chart + org tree), admin = ops/fix (gears + radar + status LEDs).
@@ -75,7 +74,7 @@ export function techBackdrop(kind = 'candidate', { ambient = false } = {}) {
   function frame() {
     if (!cv.isConnected) { removeEventListener('resize', size); return; }
     g.globalAlpha = sc.trail ? .16 : 1; g.fillStyle = css('--bg', '#0b1210'); g.fillRect(0, 0, w, h0);
-    sc.draw(g, w, h0, t, css('--accent', '#3fb950'), S); g.globalAlpha = 1; t++;
+    sc.draw(g, w, h0, t, css('--accent', '#27a745'), S); g.globalAlpha = 1; t++;
     if (!still) requestAnimationFrame(frame);
   }
   size(); addEventListener('resize', size);
@@ -100,37 +99,22 @@ export function welcomeSplash(user) {
   return new Promise((res) => setTimeout(() => { el.classList.add('out'); setTimeout(() => { el.remove(); res(); }, 280); }, 1450));
 }
 
-// ---------------------------------------------------------------- Apple / Google / LinkedIn sign-in
+// ---------------------------------------------------------------- Apple / Google OIDC sign-in
 const LOGO = {
   google: () => svg('svg', { viewBox: '0 0 24 24', width: 18, height: 18 }, svg('path', { fill: '#EA4335', d: 'M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8a6 6 0 0 1 0-12c1.9 0 3.1.8 3.8 1.5l2.6-2.5A9.6 9.6 0 0 0 12 2.4a9.6 9.6 0 1 0 0 19.2c5.5 0 9.2-3.9 9.2-9.3 0-.6-.1-1.1-.2-1.6z' })),
   apple: () => svg('svg', { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'currentColor' }, svg('path', { d: 'M16.4 12.6c0-2.3 1.9-3.4 2-3.5a4.3 4.3 0 0 0-3.4-1.8c-1.4-.2-2.8.8-3.5.8s-1.8-.8-3-.8a4.5 4.5 0 0 0-3.8 2.3c-1.6 2.8-.4 7 1.2 9.3.8 1.100 1.700 2.400 2.900 2.300 1.200 0 1.600-.7 3-.7s1.800.7 3 .7 2-1.100 2.800-2.300a9.700 9.700 0 0 0 1.300-2.600 4 4 0 0 1-2.500-3.700zM14.100 5.800A4 4 0 0 0 15 3a4 4 0 0 0-2.600 1.400 3.800 3.800 0 0 0-1 2.700 3.300 3.300 0 0 0 2.700-1.300z' })),
-  linkedin: () => svg('svg', { viewBox: '0 0 24 24', width: 18, height: 18 }, svg('path', { fill: '#0A66C2', d: 'M20.4 2H3.6A1.600 1.600 0 0 0 2 3.600v16.800A1.600 1.600 0 0 0 3.600 22h16.800a1.600 1.600 0 0 0 1.600-1.600V3.600A1.600 1.600 0 0 0 20.400 2zM8 19H5V9.500h3zM6.500 8.200a1.700 1.700 0 1 1 0-3.400 1.700 1.700 0 0 1 0 3.400zM19 19h-3v-4.600c0-1.100 0-2.500-1.500-2.500S13 13.100 13 14.300V19h-3V9.500h2.800v1.300a3.100 3.100 0 0 1 2.800-1.500c3 0 3.600 2 3.600 4.600z' })),
 };
-const NAME = { google: 'Google', apple: 'Apple', linkedin: 'LinkedIn' };
+const NAME = { google: 'Google', apple: 'Apple' };
 
-// Stand-in for the OAuth consent step: asks which account to use, then calls POST /auth/social.
-// Replace chooser() with a real redirect to each provider once OAuth client IDs are configured.
-export function socialSignIn({ role, mode, extras, onDone }) {
-  function chooser(provider) {
-    const email = h('input', { type: 'email', id: 'so-email', placeholder: 'you@example.com', autocomplete: 'email' });
-    const err = h('div', { class: 'err small', role: 'alert', style: 'color:var(--bad);min-height:18px' });
-    const dlg = h('div', { class: 'so-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Continue with ${NAME[provider]}` },
-      h('div', { class: 'card so-dialog' }, h('div', { class: 'row', style: 'gap:10px;margin-bottom:12px' }, LOGO[provider](), h('strong', null, `Continue with ${NAME[provider]}`)),
-        h('p', { class: 'small mute', style: 'margin-bottom:12px' }, `Use the ${NAME[provider]} account e-mail you want to sign ${mode === 'login' ? 'in' : 'up'} with.`),
-        h('label', { for: 'so-email', class: 'small' }, 'Account e-mail'), email, err,
-        h('div', { class: 'row', style: 'margin-top:12px' },
-          h('button', { class: 'btn', type: 'button', onclick: async (e) => {
-            e.target.disabled = true; err.textContent = '';
-            try {
-              const res = await api('POST', '/auth/social', { provider, email: email.value, role, ...extras() });
-              if (res.user.role !== role) throw new Error('That account belongs to a different portal.');
-              session.set(res); dlg.remove(); onDone(res);
-            } catch (x) { err.textContent = x.message; e.target.disabled = false; }
-          } }, 'Continue'),
-          h('button', { class: 'btn ghost', type: 'button', onclick: () => dlg.remove() }, 'Cancel'))));
-    dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') dlg.remove(); });
-    document.body.append(dlg); email.focus();
+// Start a real OIDC authorization-code flow. Only provider credentials that are
+// configured by the deployment are advertised by /api/meta.
+export function socialSignIn({ role, mode, extras = () => ({}), enabled = {} }) {
+  const providers = Object.keys(NAME).filter((p) => enabled[p]);
+  if (!providers.length) return null;
+  function start(provider) {
+    const query = new URLSearchParams({ role, mode, ...extras() });
+    window.location.assign(`/api/auth/oauth/${provider}?${query}`);
   }
   return h('div', { class: 'social' }, h('div', { class: 'or-line' }, h('span', null, `or ${mode === 'login' ? 'log in' : 'sign up'} with`)),
-    h('div', { class: 'social-row' }, Object.keys(NAME).map((p) => h('button', { class: 'btn ghost social-btn', type: 'button', onclick: () => chooser(p) }, LOGO[p](), NAME[p]))));
+    h('div', { class: 'social-row' }, providers.map((p) => h('button', { class: 'btn ghost social-btn', type: 'button', onclick: () => start(p) }, LOGO[p](), NAME[p]))));
 }

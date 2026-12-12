@@ -74,7 +74,7 @@
   /* landing + auth: staged entrance over a slow-moving glow */
   .landing, .auth-wrap { position: relative; overflow: hidden; }
   .landing::before, .landing::after, .auth-wrap::before { content: ""; position: absolute; width: 420px; height: 420px; border-radius: 50%; filter: blur(90px); opacity: .22; pointer-events: none; animation: drift 14s ease-in-out infinite; }
-  .landing::before { background: #3fb950; left: 8%; top: 6%; } .landing::after { background: #5b8def; right: 6%; bottom: 4%; animation-delay: -6s; } .auth-wrap::before { background: var(--accent); left: 50%; top: 10%; margin-left: -210px; }
+  .landing::before { background: #27a745; left: 8%; top: 6%; } .landing::after { background: #1a7f37; right: 6%; bottom: 4%; animation-delay: -6s; } .auth-wrap::before { background: var(--accent); left: 50%; top: 10%; margin-left: -210px; }
   .landing > *, .auth-wrap > * { position: relative; z-index: 1; animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
   .landing > *:nth-child(2) { animation-delay: .08s; } .landing > *:nth-child(3) { animation-delay: .16s; } .landing > *:nth-child(4) { animation-delay: .26s; } .landing > *:nth-child(5) { animation-delay: .38s; } .landing > *:nth-child(6) { animation-delay: .5s; }
   .portal-card:nth-child(2) { animation-delay: .12s; }

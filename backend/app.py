@@ -28,9 +28,35 @@ CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googl
 def create_app(config: Config | None = None, scorer=None) -> Flask:
     cfg = (config or Config.from_env()).finalize()
     app = Flask(__name__, static_folder=STATIC, static_url_path="")
+    app.secret_key = cfg.secret
+    production = os.environ.get("PROOFHIRE_ENV", "development").lower() == "production"
+    secure_cookies = production or os.environ.get("PROOFHIRE_COOKIE_SECURE", "0") == "1"
+    # Apple returns its authorization response with a cross-site form POST. The
+    # state cookie therefore needs SameSite=None and Secure on HTTPS deployments.
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="None" if secure_cookies else "Lax",
+                      SESSION_COOKIE_SECURE=secure_cookies,
+                      PERMANENT_SESSION_LIFETIME=600,
+                      PUBLIC_BASE_URL=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"))
     app.config["MAX_CONTENT_LENGTH"] = (cfg.max_upload_mb * 6 + 1) * 1024 * 1024
 
-    db = Database(cfg.db_path)
+    # Providers are registered only when their credentials exist. Authlib
+    # handles OIDC state, nonce and signed ID-token validation for both services.
+    from authlib.integrations.flask_client import OAuth
+    oauth = OAuth(app)
+    providers = {
+        "google": ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "https://accounts.google.com/.well-known/openid-configuration", "openid email profile"),
+        "apple": ("APPLE_CLIENT_ID", "APPLE_CLIENT_SECRET", "https://appleid.apple.com/.well-known/openid-configuration", "openid email name"),
+    }
+    enabled_oauth = {}
+    for provider, (client_id_key, secret_key, metadata_url, scopes) in providers.items():
+        client_id, client_secret = os.environ.get(client_id_key), os.environ.get(secret_key)
+        enabled_oauth[provider] = bool(client_id and client_secret)
+        if enabled_oauth[provider]:
+            oauth.register(provider, client_id=client_id, client_secret=client_secret,
+                           server_metadata_url=metadata_url, client_kwargs={"scope": scopes})
+    app.extensions["proofhire_oauth"] = {"client": oauth, "enabled": enabled_oauth}
+
+    db = Database(cfg.db_path, url=cfg.database_url)
     db.init_schema()
     events = EventBus()
     register_handlers(events)
@@ -46,13 +72,10 @@ def create_app(config: Config | None = None, scorer=None) -> Flask:
     ctx.queue = ScoringQueue(handle_job, start=cfg.start_worker)
     app.extensions["proofhire"] = ctx
 
-    with db.session(write=True) as s:  # defaults + demo data (first start only)
+    with db.session(write=True) as s:
         sv = Services(s, ctx)
         if sv.cfg_repo.get("MAX_RESUBMISSIONS") is None:
             sv.cfg_repo.set("MAX_RESUBMISSIONS", cfg.default_max_resubmissions)
-        if cfg.seed_demo and not sv.users.search(limit=1):
-            from .seed import seed_demo
-            seed_demo(sv)
     if cfg.start_worker:  # durability: re-enqueue everything that was waiting when the process stopped
         with db.session(write=False) as s:
             for r in Services(s, ctx).subs.pending():
@@ -62,7 +85,8 @@ def create_app(config: Config | None = None, scorer=None) -> Flask:
     @app.before_request
     def open_session():
         if request.path.startswith("/api/"):
-            g.session = db.session(write=request.method not in ("GET", "HEAD", "OPTIONS"))
+            oauth_callback = request.path.startswith("/api/auth/oauth/") and request.path.endswith("/callback")
+            g.session = db.session(write=request.method not in ("GET", "HEAD", "OPTIONS") or oauth_callback)
             g.svc = Services(g.session, ctx)
 
     @app.after_request

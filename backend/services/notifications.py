@@ -43,7 +43,24 @@ def register_handlers(events):
                else f"You scored {correct}/{total} on the {field} assessment. You can retake it.")
         ctx.notes_repo.add(candidate_id, "ASSESSMENT", msg, "#/candidate/assessments")
 
+    def applied(ctx, job, candidate_id, message):
+        cand = ctx.users.find(candidate_id)
+        note = f"{cand['name']} applied to your role “{job['title']}”." + (f" Note: {message[:80]}" if message else "")
+        ctx.notes_repo.add(job["recruiter_id"], "JOB_APPLICATION", note, "#/recruiter/applications")
+
+    def candidate_messaged(ctx, job, candidate_id, recruiter_id, message):
+        cand = ctx.users.find(candidate_id)
+        ctx.notes_repo.add(recruiter_id, "CANDIDATE_MESSAGE",
+                           f"{cand['name']} sent you a message about “{job['title']}”.", "#/recruiter/messages")
+
+    def application_status(ctx, job, candidate_id, status):
+        labels = {"ACCEPTED": "accepted", "REJECTED": "declined", "WITHDRAWN": "withdrawn"}
+        word = labels.get(status, status.lower())
+        verb = "withdrew your application to" if status == "WITHDRAWN" else f"{word} your application to"
+        ctx.notes_repo.add(candidate_id, "APPLICATION_UPDATE", f"A recruiter {verb} “{job['title']}”.", "#/candidate/applications")
+
     for name, fn in (("submission.scored", scored), ("submission.queued", queued), ("scoring.failing", failing),
                      ("contact.sent", contact), ("submission.flagged", flagged), ("submission.removed", removed),
-                     ("assessment.completed", assessed)):
+                     ("assessment.completed", assessed), ("job.applied", applied), ("candidate.messaged", candidate_messaged),
+                     ("application.status", application_status)):
         events.subscribe(name, fn)

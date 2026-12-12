@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import secrets
 
-from flask import Blueprint, current_app, g, jsonify, request, send_file
+from flask import Blueprint, current_app, g, jsonify, redirect, request, send_file, url_for
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from ..access_control import require_auth
 from ..assessments_bank import FIELDS, ROLE_GROUPS
@@ -21,7 +23,8 @@ def body() -> dict:
 @bp.get("/meta")
 def meta():
     cfg = current_app.extensions["proofhire"].config
-    return jsonify({"fields": FIELDS, "role_groups": {k: v["roles"] for k, v in ROLE_GROUPS.items()}, "demo": cfg.seed_demo, "max_upload_mb": cfg.max_upload_mb,
+    oauth = current_app.extensions["proofhire_oauth"]["enabled"]
+    return jsonify({"fields": FIELDS, "role_groups": {k: v["roles"] for k, v in ROLE_GROUPS.items()}, "oauth": oauth, "max_upload_mb": cfg.max_upload_mb,
                     "evidence_types": ["GITHUB", "PORTFOLIO", "CERTIFICATE"]})
 
 
@@ -37,15 +40,80 @@ def login():
     return jsonify(g.svc.auth.login(d.get("email"), d.get("password"), request.remote_addr or "?"))
 
 
-@bp.post("/auth/social")
-def social():
-    d = body()
-    return jsonify(g.svc.auth.social_login(d.get("provider"), d.get("email"), d.get("name"), d.get("role"), d.get("company"), d.get("field")))
+@bp.get("/auth/oauth/<provider>")
+def oauth_start(provider):
+    """Begin a provider flow; OIDC state and nonce are stored in Flask's signed session."""
+    settings = current_app.extensions["proofhire_oauth"]
+    if provider not in ("google", "apple") or not settings["enabled"].get(provider):
+        raise ApiError("OAUTH_UNAVAILABLE", "This sign-in provider is not configured.", 503)
+    role = request.args.get("role", "").upper()
+    mode = request.args.get("mode", "login")
+    if role not in ("CANDIDATE", "RECRUITER") or mode not in ("login", "register"):
+        raise ApiError("INVALID_OAUTH_REQUEST", "Choose a valid account type.", 400)
+    field = request.args.get("field")
+    if field and field not in FIELDS:
+        raise ApiError("INVALID_FIELD", "Choose one of the listed fields.", 400)
+    # Bind this role choice to a one-time random state, so two sign-in tabs cannot
+    # overwrite one another's requested portal in the signed browser session.
+    state = secrets.token_urlsafe(32)
+    session_key = f"proofhire_oauth_{provider}_{state}"
+    from flask import session
+    session[session_key] = {"role": role, "mode": mode, "company": request.args.get("company", "")[:80], "field": field}
+    callback = (current_app.config["PUBLIC_BASE_URL"] + url_for("common.oauth_callback", provider=provider)
+                if current_app.config["PUBLIC_BASE_URL"] else url_for("common.oauth_callback", provider=provider, _external=True))
+    kwargs = {"response_mode": "form_post"} if provider == "apple" else {}
+    return settings["client"].create_client(provider).authorize_redirect(callback, state=state, **kwargs)
 
 
-@bp.post("/auth/demo")
-def demo():
-    return jsonify(g.svc.auth.demo_login(body().get("role")))
+@bp.route("/auth/oauth/<provider>/callback", methods=["GET", "POST"])
+def oauth_callback(provider):
+    settings = current_app.extensions["proofhire_oauth"]
+    from flask import session
+    state = request.values.get("state", "")
+    context = session.pop(f"proofhire_oauth_{provider}_{state}", None) if provider in ("google", "apple") and state else None
+    if not context or not settings["enabled"].get(provider):
+        return redirect("/#/")
+    try:
+        # Authlib validates the returned state, nonce, issuer, audience, expiry and ID-token signature.
+        token = settings["client"].create_client(provider).authorize_access_token()
+        profile = dict(token.get("userinfo") or {})
+        if provider == "apple" and request.form.get("user"):
+            apple_user = json.loads(request.form["user"])
+            name = apple_user.get("name") or {}
+            if isinstance(name, dict):
+                profile["name"] = " ".join(part for part in (name.get("firstName"), name.get("lastName")) if part)
+        identity = g.svc.auth.social_login(provider, profile, context["role"], context.get("company"), context.get("field"))
+    except Exception as err:
+        # Provider errors are deliberately reduced to a generic login redirect; raw
+        # OAuth responses and token contents should never be reflected to the browser.
+        current_app.logger.info("OIDC sign-in failed (%s)", err.__class__.__name__)
+        return redirect("/#/login/" + context["role"].lower() + "?oauth_error=1")
+    serializer = URLSafeTimedSerializer(current_app.extensions["proofhire"].config.secret, salt="proofhire-oauth-handoff")
+    secure = current_app.config["SESSION_COOKIE_SECURE"]
+    response = redirect("/#/oauth/complete")
+    # Keep the application's own bearer token out of browser history and referrer headers.
+    response.set_cookie("proofhire_oauth_handoff", serializer.dumps(identity), max_age=60, httponly=True,
+                        secure=secure, samesite="None" if secure else "Lax", path="/api/auth/oauth/complete")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@bp.post("/auth/oauth/complete")
+def oauth_complete():
+    cookie = request.cookies.get("proofhire_oauth_handoff")
+    serializer = URLSafeTimedSerializer(current_app.extensions["proofhire"].config.secret, salt="proofhire-oauth-handoff")
+    response = None
+    try:
+        identity = serializer.loads(cookie or "", max_age=60)
+        response = jsonify(identity)
+    except (BadSignature, SignatureExpired):
+        response = jsonify({"error": {"code": "OAUTH_HANDOFF_EXPIRED", "message": "Please sign in again."}})
+        response.status_code = 401
+    response.delete_cookie("proofhire_oauth_handoff", path="/api/auth/oauth/complete",
+                           secure=current_app.config["SESSION_COOKIE_SECURE"],
+                           samesite="None" if current_app.config["SESSION_COOKIE_SECURE"] else "Lax")
+    return response
 
 
 @bp.get("/auth/me")
@@ -91,8 +159,8 @@ def file_url(eid):
 @bp.get("/files/<token>")
 def serve_file(token):
     claims = current_app.extensions["proofhire"].tokens.verify(token, typ="file")
-    path = g.svc.files.path(claims["ref"])
-    resp = send_file(path, as_attachment=True, download_name=claims.get("name") or "certificate")
+    data = g.svc.files.read(claims["ref"])
+    resp = send_file(data, as_attachment=True, download_name=claims.get("name") or "certificate")
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Cache-Control"] = "private, no-store"
     return resp

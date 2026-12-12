@@ -67,3 +67,21 @@ def history():
 @require_auth("RECRUITER")
 def sent_messages():
     return jsonify(g.svc.contacts.sent_by(g.user["id"]))
+
+
+@bp.get("/inbox")
+@require_auth("RECRUITER")
+def inbox():
+    return jsonify(g.svc.jobs.inbox_for_recruiter(g.user["id"]))
+
+
+@bp.get("/applications")
+@require_auth("RECRUITER")
+def applications():
+    return jsonify(g.svc.jobs.applications_for_recruiter(g.user["id"]))
+
+
+@bp.post("/applications/<aid>/status")
+@require_auth("RECRUITER")
+def application_status(aid):
+    return jsonify(g.svc.jobs.set_application_status(g.user["id"], aid, body().get("status")))

@@ -153,11 +153,80 @@ class JobService:
     def list(self, user, field=None, q=None, mine=False):
         rows = self.c.jobs_repo.list(field=field, q=q, recruiter_id=user["id"] if mine else None)
         mine_skills = set()
+        applied = {}
         if user["role"] == "CANDIDATE":
             mine_skills = {s.lower() for s in self.c.candidates.find(user["id"])["skills"]}
+            applied = self.c.applications.status_map(user["id"])
         for r in rows:
             js = {s.lower() for s in r["skills"]}
             r["match"] = round(100 * len(js & mine_skills) / len(js)) if js and mine_skills else None
+            r["applied"] = applied.get(r["id"])  # None or PENDING/ACCEPTED/REJECTED/WITHDRAWN
         if user["role"] == "CANDIDATE":
             rows.sort(key=lambda r: -(r["match"] or 0))
         return rows
+
+    # -------------------------------------------------------------- candidate actions on a job
+    def _job_or_404(self, job_id):
+        job = self.c.jobs_repo.find(job_id)
+        if not job:
+            raise not_found("Job")
+        return job
+
+    def apply(self, user, job_id, message):
+        job = self._job_or_404(job_id)
+        cid = user["id"]
+        if self.c.applications.exists(job_id, cid):
+            raise ApiError("ALREADY_APPLIED", "You have already applied to this role.", 409)
+        note = (message or "").strip()[:1000]
+        self.c.applications.apply(job_id, cid, job["recruiter_id"], note)
+        self.c.app.events.emit("job.applied", self.c, job=job, candidate_id=cid, message=note)
+        return {"applied": True, "status": "PENDING"}
+
+    def message_recruiter(self, user, job_id, message):
+        job = self._job_or_404(job_id)
+        cid, rid = user["id"], job["recruiter_id"]
+        message = clean_text(message, "message", 10, 1000)
+        last = self.c.candidate_msgs.last_sent(cid, rid)
+        if last and datetime.now(timezone.utc) - parse_ts(last) < timedelta(hours=1):
+            raise ApiError("MESSAGE_RATE_LIMIT", "You messaged this recruiter recently. Please wait an hour before sending another message.", 429)
+        self.c.candidate_msgs.add(cid, rid, job_id, message)
+        self.c.app.events.emit("candidate.messaged", self.c, job=job, candidate_id=cid, recruiter_id=rid, message=message)
+        return {"sent": True}
+
+    def withdraw(self, user, app_id):
+        app = self.c.applications.find(app_id)
+        if not app or app["candidate_id"] != user["id"]:
+            raise not_found("Application")
+        if app["status"] not in ("PENDING", "ACCEPTED"):
+            raise ApiError("CANNOT_WITHDRAW", "This application can no longer be withdrawn.", 409)
+        self.c.applications.set_status(app_id, "WITHDRAWN")
+        job = self.c.jobs_repo.find(app["job_id"])
+        self.c.app.events.emit("application.status", self.c, job=job, candidate_id=user["id"], status="WITHDRAWN")
+        return {"status": "WITHDRAWN"}
+
+    def my_applications(self, user):
+        return self.c.applications.for_candidate(user["id"])
+
+    def sent_messages(self, user):
+        return self.c.candidate_msgs.for_candidate(user["id"])
+
+    # -------------------------------------------------------------- recruiter side
+    def applications_for_recruiter(self, rid):
+        rows = self.c.applications.for_recruiter(rid)
+        for r in rows:
+            r["best_score"] = round(r["best_score"] / 10, 1) if r["best_score"] is not None else None
+        return rows
+
+    def set_application_status(self, rid, app_id, status):
+        if status not in ("ACCEPTED", "REJECTED", "PENDING"):
+            raise ApiError("INVALID_INPUT", "Status must be PENDING, ACCEPTED or REJECTED.", 400)
+        app = self.c.applications.find(app_id)
+        if not app or app["recruiter_id"] != rid:
+            raise not_found("Application")
+        self.c.applications.set_status(app_id, status)
+        job = self.c.jobs_repo.find(app["job_id"])
+        self.c.app.events.emit("application.status", self.c, job=job, candidate_id=app["candidate_id"], status=status)
+        return {"id": app_id, "status": status}
+
+    def inbox_for_recruiter(self, rid):
+        return self.c.candidate_msgs.for_recruiter(rid)

@@ -1,9 +1,10 @@
-"""Certificate file storage (stand-in for object storage). Files are served only through signed, time-limited URLs."""
+"""Store certificate bytes in the configured database and serve them by signed URL."""
 from __future__ import annotations
 
 import os
 import re
 import secrets
+from io import BytesIO
 
 from ..errors import ApiError
 
@@ -34,20 +35,19 @@ class FileStore:
 
     def save(self, data: bytes, ext: str) -> str:
         ref = secrets.token_hex(16) + ext
-        with open(self.c.cfg.upload_dir / ref, "wb") as f:
-            f.write(data)
+        self.c.conn.execute("INSERT INTO stored_file(file_ref,data) VALUES (?,?)", (ref, data))
         return ref
 
     def delete(self, ref: str):
-        try:
-            os.remove(self.c.cfg.upload_dir / ref)
-        except OSError:
-            pass
+        # Called after an evidence replacement commits, so use a short independent
+        # write transaction rather than touching local disk from the worker hook.
+        with self.c.app.db.session(write=True) as session:
+            session.conn.execute("DELETE FROM stored_file WHERE file_ref=?", (ref,))
 
-    def path(self, ref: str):
+    def read(self, ref: str) -> BytesIO:
         if not re.fullmatch(r"[0-9a-f]{32}\.(pdf|png|jpg|jpeg|txt)", ref or ""):
             raise ApiError("NOT_FOUND", "File not found.", 404)
-        p = self.c.cfg.upload_dir / ref
-        if not p.exists():
+        row = self.c.conn.execute("SELECT data FROM stored_file WHERE file_ref=?", (ref,)).fetchone()
+        if not row:
             raise ApiError("NOT_FOUND", "File not found.", 404)
-        return p
+        return BytesIO(row["data"])

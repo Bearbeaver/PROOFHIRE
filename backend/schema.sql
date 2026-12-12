@@ -61,6 +61,12 @@ CREATE TABLE IF NOT EXISTS evidence (
 );
 CREATE INDEX IF NOT EXISTS idx_evidence_submission ON evidence(submission_id);
 
+-- Certificate bytes live in the same database as the evidence reference.
+CREATE TABLE IF NOT EXISTS stored_file (
+  file_ref TEXT PRIMARY KEY,
+  data BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS proof_score (
   id TEXT PRIMARY KEY,
   submission_id TEXT NOT NULL REFERENCES submission(id) ON DELETE CASCADE,
@@ -147,3 +153,30 @@ CREATE INDEX IF NOT EXISTS idx_assessment_candidate ON assessment_attempt(candid
 CREATE TABLE IF NOT EXISTS profile_view (
   id TEXT PRIMARY KEY, recruiter_id TEXT NOT NULL, candidate_id TEXT NOT NULL, viewed_at TEXT NOT NULL
 );
+
+-- Candidate applications to posted jobs (FR-adjacent: candidates act on Opportunities).
+CREATE TABLE IF NOT EXISTS job_application (
+  id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL REFERENCES job(id) ON DELETE CASCADE,
+  candidate_id TEXT NOT NULL REFERENCES candidate(id),
+  recruiter_id TEXT NOT NULL REFERENCES recruiter(id),
+  message TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','ACCEPTED','REJECTED','WITHDRAWN')),
+  applied_at TEXT NOT NULL,
+  UNIQUE (job_id, candidate_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_application_job ON job_application(job_id);
+CREATE INDEX IF NOT EXISTS idx_job_application_recruiter ON job_application(recruiter_id);
+CREATE INDEX IF NOT EXISTS idx_job_application_candidate ON job_application(candidate_id, status);
+
+-- Candidate -> recruiter messages about a job (the "message the recruiter" option).
+CREATE TABLE IF NOT EXISTS candidate_message (
+  id TEXT PRIMARY KEY,
+  candidate_id TEXT NOT NULL REFERENCES candidate(id),
+  recruiter_id TEXT NOT NULL REFERENCES recruiter(id),
+  job_id TEXT REFERENCES job(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  sent_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_candidate_message_recruiter ON candidate_message(recruiter_id);
+CREATE INDEX IF NOT EXISTS idx_candidate_message_candidate ON candidate_message(candidate_id);
